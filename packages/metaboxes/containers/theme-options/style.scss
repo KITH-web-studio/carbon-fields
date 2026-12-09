@@ -214,6 +214,18 @@
 	flex: 1 1 100%;
 	color: #b32d2e;
 	margin: 0;
+
+	p { margin: 0; }
+
+	ul {
+		list-style: disc;
+		margin: 4px 0 0 1.4em;
+	}
+
+	button {
+		text-align: start;
+		overflow-wrap: anywhere;
+	}
 }
 
 .cf-settings-search {

@@ -745,3 +745,6 @@ msgstr "Вибрати готовий переклад"
 
 msgid "Create and select"
 msgstr "Створити й вибрати"
+
+msgid "Entry %d"
+msgstr "Запис %d"

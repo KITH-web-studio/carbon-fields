@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 3.6.11.38
+
+- List invalid fields and their settings sections, including nested entries, with links that reveal each field.
+
 ## 3.6.11.37
 
 - Preserve the term query clause keys when building association choices, fixing WooCommerce PHP warnings in the editor.

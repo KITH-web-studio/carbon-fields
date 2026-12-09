@@ -557,6 +557,22 @@
   color: #b32d2e;
   margin: 0;
 }
+.cf-settings-problem p {
+  margin: 0;
+}
+.cf-settings-problem ul {
+  list-style: disc;
+  margin: 4px 0 0 1.4em;
+}
+[dir="ltr"] .cf-settings-problem button {
+  text-align: left;
+}
+[dir="rtl"] .cf-settings-problem button {
+  text-align: right;
+}
+.cf-settings-problem button {
+  word-wrap: anywhere;
+}
 
 .cf-settings-search {
   position: relative;

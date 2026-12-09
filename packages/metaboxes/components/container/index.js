@@ -102,7 +102,7 @@ class Container extends Component {
 		this.revealField( field.id, path, rootName );
 	}
 
-	revealField( fieldId, groups, rootName ) {
+	revealField = ( fieldId, groups, rootName ) => {
 		const { container } = this.props;
 		const tabs = container.settings.tabs || {};
 		const currentTab = Object.keys( tabs ).find( ( tab ) => tabs[ tab ].includes( rootName ) ) || this.state.currentTab;
@@ -113,7 +113,7 @@ class Container extends Component {
 				this.setState( { reveal: null } );
 			} );
 		} );
-	}
+	};
 
 	/**
 	 * Returns whether the container uses tabs.
@@ -250,7 +250,7 @@ class Container extends Component {
 				{ serverError && ! hasPanel && (
 					<div className="notice notice-error inline" role="alert"><p>{ serverError.label ? serverError.label + ' · ' : '' }{ serverError.message } { serverError.conflictUrl && <a href={ serverError.conflictUrl }>{ __( 'Open conflicting post', 'carbon-fields-ui' ) }</a> }</p></div>
 				) }
-				{ hasPanel && <SettingsPanel container={ container } renderField={ this.renderField } serverError={ serverError } /> }
+				{ hasPanel && <SettingsPanel container={ container } renderField={ this.renderField } serverError={ serverError } onReveal={ this.revealField } /> }
 				{ ! hasPanel && hasTabs && (
 					<div className={ `cf-container__tabs cf-container__tabs--${ container.layout }` }>
 						<ul className="cf-container__tabs-list">

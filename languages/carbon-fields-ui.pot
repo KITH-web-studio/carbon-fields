@@ -148,3 +148,8 @@ msgstr ""
 
 msgid "Create and select"
 msgstr ""
+
+#. translators: %d: the position of a repeated entry in a settings field.
+#: packages/metaboxes/components/container/settings-panel.js
+msgid "Entry %d"
+msgstr ""

@@ -1,6 +1,6 @@
 import { dispatch, select, useSelect } from '@wordpress/data';
 import { createPortal, useEffect, useMemo, useRef, useState } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { compareConditionalValues, focusComplexField, getDependentValue, getFieldValidationError } from '@carbon-fields/core';
 import { getOptionsSourceValue } from '../../utils/dependent-select';
 
@@ -73,14 +73,45 @@ function visibleSectionIds( sections, fieldsByBaseName, getField ) {
 	return Array.from( visible );
 }
 
-export default function SettingsPanel( { container, renderField, serverError } ) {
+function fieldLocations( sections, fieldByName, getField ) {
+	const locations = new Map();
+	const visit = ( field, section, rootName, groups, path ) => {
+		if ( ! field || field.hidden ) {
+			return;
+		}
+		const label = field.label || field.option_label;
+		locations.set( field.id, { field, section, rootName, groups, path: [ ...path, label ].filter( Boolean ) } );
+		if ( field.type !== 'complex' ) {
+			return;
+		}
+		field.value.forEach( ( group, index ) => {
+			const titleField = group.fields.find( ( child ) => child.base_name === 'title' );
+			const title = titleField && getField( titleField.id )?.value;
+			const row = typeof title === 'string' && title.trim()
+				? title.trim()
+				/* translators: %d: the position of a repeated entry in a settings field. */
+				: sprintf( __( 'Entry %d', 'carbon-fields-ui' ), index + 1 );
+			for ( const child of group.fields ) {
+				visit( getField( child.id ), section, rootName, { ...groups, [ field.id ]: group.id }, [ ...path, label, row ] );
+			}
+		} );
+	};
+	for ( const section of sections ) {
+		for ( const name of section.fields ) {
+			visit( getField( fieldByName.get( name )?.id ), section, name, {}, [ section.title ] );
+		}
+	}
+	return locations;
+}
+
+export default function SettingsPanel( { container, renderField, serverError, onReveal } ) {
 	const sections = useMemo( () => buildSections( container ), [ container ] );
 	const fieldByName = useMemo( () => new Map( container.fields.map( ( field ) => [ field.name, field ] ) ), [ container ] );
 	const fieldIdByBaseName = useMemo( () => new Map( container.fields.map( ( field ) => [ field.base_name, field.id ] ) ), [ container ] );
 	const readSection = () => new URL( window.location.href ).searchParams.get( sectionParam );
 	const [ requested, setRequested ] = useState( readSection );
 	const [ query, setQuery ] = useState( '' );
-	const [ problem, setProblem ] = useState( '' );
+	const [ problems, setProblems ] = useState( null );
 	const [ saving, setSaving ] = useState( false );
 	const [ saved ] = useState( () => new URLSearchParams( window.location.search ).get( 'settings-updated' ) === 'true' );
 	const focusFrame = useRef();
@@ -99,7 +130,6 @@ export default function SettingsPanel( { container, renderField, serverError } )
 	const available = new Set( availableIds.split( ' ' ).filter( Boolean ) );
 	const visibleSections = sections.filter( ( section ) => available.has( section.id ) );
 	const current = available.has( requested ) ? requested : visibleSections[ 0 ]?.id;
-	const canValidate = ( element ) => ! element?.closest( '[data-cf-section-unavailable]' );
 	const words = normalizeSearch( query.trim() ).split( /\s+/ );
 	const results = query.trim() ? [ ...visibleSections, ...( container.settings.sidebar_sections || [] ) ].flatMap( ( section, index ) => {
 		const entries = [ { section, key: 'section-' + index, label: section.title } ];
@@ -125,6 +155,22 @@ export default function SettingsPanel( { container, renderField, serverError } )
 		if ( fieldId ) {
 			cancelAnimationFrame( focusFrame.current );
 			focusFrame.current = requestAnimationFrame( () => focusComplexField( document, fieldId ) );
+		}
+	};
+
+	const showProblem = ( { field, section, rootName, groups, control, error, carbonError } ) => {
+		openSection( section?.id );
+		if ( field ) {
+			if ( carbonError ) {
+				dispatch( 'carbon-fields/core' ).markAsInvalid( field.id, error );
+			}
+			onReveal( field.id, groups, rootName );
+		} else if ( control ) {
+			cancelAnimationFrame( focusFrame.current );
+			focusFrame.current = requestAnimationFrame( () => {
+				control.scrollIntoView( { block: 'center' } );
+				control.focus( { preventScroll: true } );
+			} );
 		}
 	};
 
@@ -158,7 +204,7 @@ export default function SettingsPanel( { container, renderField, serverError } )
 			}
 			window.history.replaceState( window.history.state, '', url );
 			setRequested( current );
-			setProblem( '' );
+			setProblems( null );
 		}
 	}, [ requested, current ] );
 
@@ -197,45 +243,61 @@ export default function SettingsPanel( { container, renderField, serverError } )
 		if ( ! form ) {
 			return;
 		}
-		const clearProblem = () => setProblem( '' );
+		const clearProblem = () => setProblems( null );
 		const submit = ( event ) => {
 			const store = select( 'carbon-fields/metaboxes' );
 			const visibility = select( 'carbon-fields/core' );
 			const findFieldNode = ( id ) => form.querySelector( '[data-cf-field-id="' + CSS.escape( id ) + '"]' );
-			const invalid = container.fields.map( ( { id } ) => {
-				const field = store.getFieldById( id );
-				if ( ! field || ( ! field.required && field.type !== 'link' ) || ! visibility.isFieldVisible( id ) || ! canValidate( findFieldNode( id ) ) ) {
-					return null;
+			const canValidate = ( element ) => ! element?.closest( '.cf-field[hidden], [data-cf-section-unavailable]' );
+			const activeSections = new Set( visibleSectionIds( sections, fieldIdByBaseName, store.getFieldById ) );
+			const locations = fieldLocations(
+				[ ...sections.filter( ( section ) => activeSections.has( section.id ) ), ...( container.settings.sidebar_sections || [] ) ],
+				fieldByName,
+				store.getFieldById
+			);
+			const errors = new Map();
+
+			for ( const [ id, location ] of locations ) {
+				const { field } = location;
+				if ( ( ! field.required && field.type !== 'link' ) || ! visibility.isFieldVisible( id ) || ! canValidate( findFieldNode( id ) ) ) {
+					continue;
 				}
 				const value = field.dependent_options ? getDependentValue( field, getOptionsSourceValue( field, store.getFieldById ), field.value ) : field.value;
 				const error = getFieldValidationError( field, value );
-				return error ? { id, error } : null;
-			} ).find( Boolean );
-			const invalidControl = Array.from( form.querySelectorAll( ':invalid' ) ).find( ( control ) =>
-				control.matches( 'input, textarea, select' ) && ! control.closest( '.cf-field[hidden]' ) && canValidate( control )
-			);
-			if ( invalid || invalidControl || store.isSavingLocked( ( id ) => canValidate( findFieldNode( id ) ) ) ) {
-				event.preventDefault();
-				const invalidNode = invalid
-					? findFieldNode( invalid.id )
-					: invalidControl?.closest( '.cf-field' ) || Array.from( form.querySelectorAll( '.cf-field--invalid, .cf-complex__validation' ) ).find( canValidate );
-				if ( invalid ) {
-					dispatch( 'carbon-fields/core' ).markAsInvalid( invalid.id, invalid.error );
+				if ( error ) {
+					errors.set( id, { ...location, error, carbonError: true } );
 				}
-				const section = invalidNode?.closest( '[data-cf-section]' )?.dataset.cfSection;
-				setProblem( __( 'Check the required fields before saving.', 'carbon-fields-ui' ) );
-				openSection( section, invalid?.id || invalidNode?.dataset.cfFieldId );
-				if ( ! invalid && invalidNode && ! invalidNode.dataset.cfFieldId ) {
-					cancelAnimationFrame( focusFrame.current );
-					focusFrame.current = requestAnimationFrame( () => {
-						const reveal = invalidNode.querySelector( '.button-link' );
-						if ( reveal ) {
-							reveal.click();
-						} else {
-							invalidNode.scrollIntoView( { block: 'center' } );
-							invalidNode.focus();
-						}
-					} );
+			}
+
+			for ( const control of form.querySelectorAll( 'input:invalid, textarea:invalid, select:invalid' ) ) {
+				if ( ! canValidate( control ) ) {
+					continue;
+				}
+				const wrapper = control.closest( '[data-cf-field-id]' );
+				const id = wrapper?.dataset.cfFieldId;
+				const location = locations.get( id );
+				if ( location && ! visibility.isFieldVisible( id ) ) {
+					continue;
+				}
+				if ( ! errors.has( id ) ) {
+					const sectionId = control.closest( '[data-cf-section]' )?.dataset.cfSection;
+					const section = sections.find( ( candidate ) => candidate.id === sectionId );
+					const label = control.labels?.[ 0 ]?.textContent.trim() || control.getAttribute( 'aria-label' );
+					errors.set( id || control, { section, path: [ section?.title, label ].filter( Boolean ), ...location, control, error: control.validationMessage } );
+				}
+			}
+
+			// A registered field was checked above with its current value. A pending
+			// validation effect may still be holding its previous lock.
+			const locked = store.isSavingLocked( ( id ) =>
+				! store.getFieldById( id ) && id !== 'carbon-fields-lazy-' + container.id
+			);
+			if ( errors.size || locked ) {
+				event.preventDefault();
+				const invalid = Array.from( errors.values() );
+				setProblems( invalid );
+				if ( invalid.length ) {
+					showProblem( invalid[ 0 ] );
 				}
 				return;
 			}
@@ -259,7 +321,7 @@ export default function SettingsPanel( { container, renderField, serverError } )
 			form.removeEventListener( 'input', clearProblem );
 			window.removeEventListener( 'pageshow', resetSubmit );
 		};
-	}, [ form, container, current ] );
+	}, [ form, container, current, sections, fieldByName, fieldIdByBaseName, onReveal ] );
 
 	const openResult = ( entry ) => {
 		setQuery( '' );
@@ -317,7 +379,24 @@ export default function SettingsPanel( { container, renderField, serverError } )
 						</span>
 						<button type="submit" name="publish" value="1" className="button button-primary" disabled={ saving }>{ saving ? __( 'Saving…', 'carbon-fields-ui' ) : toolbar.dataset.saveLabel }</button>
 					</div>
-					{ ( serverError || problem ) && <p className="cf-settings-problem" role="alert">{ serverError?.message || problem }</p> }
+					{ ( serverError || problems ) && (
+						<div className="cf-settings-problem" role="alert">
+							{ serverError && <p>{ [ serverError.label, serverError.message ].filter( Boolean ).join( ' · ' ) }</p> }
+							{ problems && <p>{ __( 'Check the required fields before saving.', 'carbon-fields-ui' ) }</p> }
+							{ !! problems?.length && (
+								<ul>
+									{ problems.map( ( problem, index ) => (
+										<li key={ problem.field?.id || index }>
+											<button type="button" className="button-link" onClick={ () => showProblem( problem ) }>
+												{ problem.path.join( ' → ' ) || __( 'Show field', 'carbon-fields-ui' ) }
+											</button>
+											{ ' · ' }{ problem.error }
+										</li>
+									) ) }
+								</ul>
+							) }
+						</div>
+					) }
 				</div>,
 				toolbar
 			) }
