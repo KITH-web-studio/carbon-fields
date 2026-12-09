@@ -649,7 +649,10 @@ class Association_Field extends Field {
 	 * @return array
 	 */
 	public function get_term_options_sql_clauses( $clauses ) {
-		unset( $clauses['orderby'], $clauses['order'], $clauses['limits'] );
+		// Sorting and pagination are applied after the association queries are combined.
+		$clauses['orderby'] = '';
+		$clauses['order']   = '';
+		$clauses['limits']  = '';
 
 		return $clauses;
 	}

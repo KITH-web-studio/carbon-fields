@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 3.6.11.37
+
+- Preserve the term query clause keys when building association choices, fixing WooCommerce PHP warnings in the editor.
+
 ## 3.6.11.36
 
 - Show the Polylang language code before post and term labels in association fields, including search results and selected items.
